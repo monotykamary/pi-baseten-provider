@@ -28,7 +28,8 @@
  * Then use /model to select from available models
  */
 
-import { getAgentDir, type ExtensionAPI, type ModelRegistry } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ModelRegistry, type ProviderConfig } from "@earendil-works/pi-coding-agent";
+import { getAllBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import modelsData from "./models.json" with { type: "json" };
 import customModelsData from "./custom-models.json" with { type: "json" };
 import patchData from "./patch.json" with { type: "json" };
@@ -352,6 +353,18 @@ async function resolveApiKey(modelRegistry: ModelRegistry): Promise<void> {
 
 // ─── Extension Entry Point ────────────────────────────────────────────────────
 
+// Legacy provider registrations replace all operations in Pi 1.0+. Preserve
+// native image/classifier models (such as Pi 1.8's Baseten decision models)
+// alongside the synced chat catalog.
+export function providerModels(models: JsonModel[]): NonNullable<ProviderConfig["models"]> {
+  const nonChat = getAllBuiltinModels(PROVIDER_ID).filter(model => model.type !== "chat");
+  const nonChatIds = new Set(nonChat.map(model => model.id));
+  return [
+    ...models.filter(model => !nonChatIds.has(model.id)),
+    ...nonChat,
+  ];
+}
+
 export default function (pi: ExtensionAPI) {
   const embeddedModels = modelsData as JsonModel[];
   const customModels = customModelsData as JsonModel[];
@@ -364,7 +377,7 @@ export default function (pi: ExtensionAPI) {
     baseUrl: BASE_URL,
     apiKey: "$BASETEN_API_KEY",
     api: "openai-completions",
-    models: staleModels,
+    models: providerModels(staleModels),
   });
 
   // Fire-and-forget: never await network here — startup must not block on the
@@ -381,7 +394,7 @@ export default function (pi: ExtensionAPI) {
             baseUrl: BASE_URL,
             apiKey: "$BASETEN_API_KEY",
             api: "openai-completions",
-            models: buildModels(freshBase, customModels, patches),
+            models: providerModels(buildModels(freshBase, customModels, patches)),
           });
         }
       })
